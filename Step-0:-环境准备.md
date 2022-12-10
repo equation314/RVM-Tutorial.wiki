@@ -1,6 +1,4 @@
-# Step 0: 环境准备
-
-## 0.1 开发环境
+# 0.1 开发环境
 
 * 硬件：
     + 具有 Intel CPU 的计算机，且支持 VT-x (一般都支持)
@@ -12,7 +10,7 @@
     + [QEMU](https://www.qemu.org/download/) >= 7.0.0
     + [Rust](https://www.rust-lang.org) 工具链
 
-## 0.2 代码组织结构
+# 0.2 代码组织结构
 
 * `hypervisor/`: hypervisor 的代码。在本阶段建立好执行环境后，之后的阶段将逐步实现 guest OS 的加载与并运行、guest OS 内存管理、VM exit 处理等 hypervisor 的基本功能。
 * `rvm/`: 实现虚拟化基本功能的独立的模块。提供了 vCPU、嵌套页表等结构的抽象。
@@ -20,7 +18,7 @@
     + `bios/`: 一个简易 BIOS。用于从 16 位实模式切换到 32 位 保护模式，并通过 multiboot 协议启动 guest OS。
     + `nimbos/`: 一个用 Rust 语言编写的 x86_64 实验操作系统 [NimbOS](https://github.com/equation314/nimbos)。支持时钟中断、串口外设、调度、多线程用户程序等功能。
 
-## 0.3 建立执行环境
+# 0.3 建立执行环境
 
 本教程将实现一个 [type-1](https://en.wikipedia.org/wiki/Hypervisor) 的 hypervisor，即 hypervisor 可以直接访问硬件，无需其他 OS 的介入。因此，为了让 hypervisor 自身能够管理硬件资源，和传统 OS 一样，我们需要执行一些通用的启动和初始化流程，包括：
 
