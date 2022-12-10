@@ -4,7 +4,7 @@
 >
 > 架构手册：[Intel 64 and IA-32 Architectures Software Developer’s Manual (SDM) Vol. 3C](https://cdrdv2.intel.com/v1/dl/getContent/671447), Chapter 23
 
-## 1.1 基本概念
+# 1.1 基本概念
 
 * **Host 模式**：系统的最高特权级，运行 hypervisor。
 * **Guest 模式**：比 host 模式特权级低，但能执行 OS 级别的特权指令，运行 guest OS 等需要 OS 级特权操作的软件。
@@ -14,7 +14,7 @@
 * **VM entry**：从 host 模式切换到 guest 模式，开始执行 guest 软件的代码。
 * **VM exit**：从 guest 模式切换回 host 模式 (如执行特定指令、发生中断)，开始执行 hypervisor 的代码。
 
-## 1.2 Intel Virtual-Machine eXtensions (VMX)
+# 1.2 Intel Virtual-Machine eXtensions (VMX)
 
 Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的技术。虽然同为 x86 架构，但 AMD 与 Intel 的硬件虚拟化技术不同，AMD 的被称为 SVM 或 AMD-V。
 
@@ -23,16 +23,16 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 1. VMX root operation：即 host 模式，运行 hypervisor。
 2. VMX non-root operation：即 guest 模式，运行 guest 软件。
 
-## 1.3 Hypervisor 工作流程
+# 1.3 Hypervisor 工作流程
 
 1. Hypervisor 执行 `VMXON` 指令，使能 VMX，进入 VMX root operation。
 2. Hypervisor 执行 `VMLAUNCH`/`VMRESUME` 指令，发生 VM entry，切换到 VMX non-root operation，执行 guest 代码。
 3. Guest 软件在发生特定事件后，会导致 VM exit，自动切换回 VMX root operation，hypervisor 需要根据 VM exit 的原因采取进一步操作。
 4. Guest 执行完毕，hypervisor 执行 `VMOFF` 指令，退出 VMX 模式。
 
-## 1.4 使能 VMX
+# 1.4 使能 VMX
 
-### 1.4.1 检查 VMX 支持情况
+## 1.4.1 检查 VMX 支持情况
 
 首先，我们需要检查当前硬件平台是否支持 VMX 指令扩展，这一步又可以细分为两种情况：
 
@@ -53,7 +53,7 @@ pub fn has_hardware_support() -> bool {
 
 对于 BIOS 支持情况，需要查询 `IA32_FEATURE_CONTROL` MSR 的相关位，具体判断逻辑参见代码与架构手册。代码中也实现了 `Msr` 结构体来对各种 MSR 寄存器 (Model-Specific Registers) 进行读写。
 
-### 1.4.2 执行 VMXON
+## 1.4.2 执行 VMXON
 
 在执行 `VMXON` 指令前，需要将 `CR4` 的 `VMXE` 位 (13 位) 设为 1，并创建 VMXON region。这是一块 4KB 对齐的特殊内存，其物理地址将作为操作数提供给 `VMXON` 指令。VMXON region 还需要满足特定的格式：前 4 字节的低 31 位需要设置为 VMCS revision identifier，即 `IA32_VMX_BASIC` MSR 的低 31 位。
 
@@ -79,11 +79,11 @@ pub trait RvmHal {
 
 如果在 guest 运行结束后要关闭 VMX，应当先执行 `VMXOFF` 指令，再将 `CR4` 的 `VMXE` 位清除。
 
-### 1.4.3 (可选) 检查相关系统寄存器
+## 1.4.3 (可选) 检查相关系统寄存器
 
 在使能 VMX 之前，一般还需要检查相关系统寄存器的某些位设置是否符合要求，并检查 VMX 的一些子功能是否被支持，这不影响 VMX 的使能成功，但便于在使能失败或后续操作失败时排查原因。感兴趣的可以查看相关代码与架构手册。
 
-### 1.4.4 小结
+## 1.4.4 小结
 
 使能 VMX 的一般流程：
 
@@ -94,6 +94,6 @@ pub trait RvmHal {
 5. 设置 `CR4` 的 `VMXE` 位。
 6. 传入 VMXON region 物理地址，执行 `VMXON` 指令。
 
-## 1.5 练习
+# 1.5 练习
 
 1. 阅读 Intel SDM Vol. 3C, Chapter 23: Introduction to Virtual Machine Extensions (共 4 页)
