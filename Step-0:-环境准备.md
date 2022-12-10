@@ -18,7 +18,7 @@
 * `rvm/`: 实现虚拟化基本功能的独立的模块。提供了 vCPU、嵌套页表等结构的抽象。
 * `guest/`: 在 guest 模式运行的软件。
     + `bios/`: 一个简易 BIOS。用于从 16 位实模式切换到 32 位 保护模式，并通过 multiboot 协议启动 guest OS。
-    + `nimbos`: 一个用 Rust 语言编写的 x86_64 实验操作系统 [NimbOS](https://github.com/equation314/nimbos)。支持时钟中断、串口外设、调度、多线程用户程序等功能。
+    + `nimbos/`: 一个用 Rust 语言编写的 x86_64 实验操作系统 [NimbOS](https://github.com/equation314/nimbos)。支持时钟中断、串口外设、调度、多线程用户程序等功能。
 
 ## 0.3 建立执行环境
 
