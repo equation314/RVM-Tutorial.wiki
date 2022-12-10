@@ -4,7 +4,7 @@
 >
 > 架构手册：[Intel 64 and IA-32 Architectures Software Developer’s Manual (SDM) Vol. 3C](https://cdrdv2.intel.com/v1/dl/getContent/671447), Chapter 23
 
-# 1.1 基本概念
+# 1.1 虚拟化基本概念
 
 * **Host 模式**：系统的最高特权级，运行 hypervisor。
 * **Guest 模式**：比 host 模式特权级低，但能执行 OS 级别的特权指令，运行 guest OS 等需要 OS 级特权操作的软件。
