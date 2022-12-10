@@ -1,4 +1,4 @@
-在本阶段，我们将对虚拟化中的基本概念，以及 Intel VMX 指令扩展进行简单介绍。在代码部分，将实现 VMX 模式的启用与关闭。
+在本阶段，我们将对虚拟化中的基本概念，以及 Intel VMX 指令扩展进行简单介绍。在代码部分，将实现 VMX 模式的使能与关闭。
 
 > 代码：https://github.com/equation314/RVM-Tutorial/commit/ca0d420c82429d0fa111ec5bffc47508491da3ad
 >
