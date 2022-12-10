@@ -5,7 +5,7 @@
 * 软件：
     + 启用了 KVM 的 Linux 操作系统 (不能是虚拟机)。
 
-        > 由于我们要在 QEMU 里运行我们的 hypervisor，相当于在虚拟机里运行虚拟机，所以需要用 KVM 提供嵌套虚拟化。[KVM 启用教程](https://www.linux-kvm.org/page/Choose_the_right_kvm_%26_kernel_version)。
+        > 由于我们要在 QEMU 里运行我们的 hypervisor，相当于在虚拟机里运行虚拟机，所以需要用 KVM 提供嵌套虚拟化支持。[KVM 启用方法](https://www.linux-kvm.org/page/Choose_the_right_kvm_%26_kernel_version)。
 
     + [QEMU](https://www.qemu.org/download/) >= 7.0.0
     + [Rust](https://www.rust-lang.org) 工具链
