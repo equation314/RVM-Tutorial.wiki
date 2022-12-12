@@ -4,7 +4,7 @@
 >
 > 架构手册：[Intel 64 and IA-32 Architectures Software Developer’s Manual (SDM) Vol. 3C](https://cdrdv2.intel.com/v1/dl/getContent/671447), Chapter 24
 
-## 2.1 Virtual Machine Control Structures (VMCS) 介绍
+# 2.1 Virtual Machine Control Structures (VMCS) 介绍
 
 在硬件对虚拟化的实现中，一般只有一套完整的机器状态，而虚拟化要求在一个物理 CPU 上同时运行 host 和 guest。这就需要在 VM entry/VM exit 时对 host/guest 的机器状态进行切换。而切换时需要保存的状态就被存储在一块专门的内存 VMCS 中。
 
@@ -24,7 +24,7 @@ VMCS 所在的内存被称为 **VMCS region**，与 VMXON region 一样，也是
 
 访问 VMCS 中的字段不能直接使用内存读写指令，而是要用专门的 `VMREAD`/`VMWRITE` 指令。
 
-## 2.2 VMCS Host 状态
+# 2.2 VMCS Host 状态
 
 VMCS host 状态会在发生 VM exit 而从 non-root 切换回 root 时，从 VMCS 自动加载进处理器中，但无需在 VM entry 时保存。这些状态主要包括：
 
@@ -38,7 +38,7 @@ VMCS host 状态会在发生 VM exit 而从 non-root 切换回 root 时，从 VM
 
 需要注意，VMCS 也不是包含了所有的机器状态，如 `RAX`、`RBX` 等通用寄存器就不在 VMCS 字段中，因此它们需要在 VM entry/exit 时由软件实现保存与恢复。
 
-## 2.3 VMCS Guest 状态
+# 2.3 VMCS Guest 状态
 
 VMCS guest 状态会在发生 VM entry 时从 VMCS 自动加载进处理器中，并在 VM exit 时自动保存到 VMCS 中。这些状态主要包括：
 
@@ -50,9 +50,9 @@ VMCS guest 状态会在发生 VM entry 时从 VMCS 自动加载进处理器中�
 
 在设置时，还需要考虑 guest 的运行模式。在 x86 下，运行模式包括 16 位实模式、32 位保护模式、64 位 IA-32e 模式，不同的运行模式需要配置好对应的段寄存器访问权限。其中 `CS` 段寄存器的访问权限还指示了 guest 的当前特权级 (CPL)。
 
-## 2.4 VMCS 控制字段
+# 2.4 VMCS 控制字段
 
-### 2.4.1 VM-Execution Control Fields
+## 2.4.1 VM-Execution Control Fields
 
 这些字段用于控制在 non-root 模式运行时处理器的行为。常用的有以下几个：
 
@@ -67,7 +67,7 @@ VMCS guest 状态会在发生 VM entry 时从 VMCS 自动加载进处理器中�
 
 需要注意，对 pin-based、primary processor-based、secondary processor-based VM-execution controls 以及下文的 VM-exit controls、VM-entry controls 的配置较为繁琐，因为不同的 CPU 对不同的位的支持情况不同，需要根据支持情况设置未用到的位的默认值。感兴趣的参见代码或 SDM Vol. 3C 附录 A.2 ~ A.5。
 
-### 2.4.2 VM-Exit Control Fields
+## 2.4.2 VM-Exit Control Fields
 
 这些字段用于控制在 VM exit 发生时处理器的行为。除了 VM-exit controls 外，还有：
 
@@ -76,14 +76,14 @@ VMCS guest 状态会在发生 VM entry 时从 VMCS 自动加载进处理器中�
 
 因为除了 `IA32_EFER`、`IA32_PAT` 等少量 MSR 外，VMCS 中没有空间存储其他 MSR 了。这样的设计也使得在 VM exit 时避免切换不常用的 MSR，从而减少 guest 与 host 间的切换开销。VM-entry control fields 中也有类似的字段。
 
-### 2.4.3 VM-Entry Control Fields
+## 2.4.3 VM-Entry Control Fields
 
 这些字段用于控制在 VM entry 发生时处理器的行为。除了 VM-entry controls 外，还有：
 
 * VM-entry MSR-load count、VM-entry MSR-load address：VM entry 时要载入的 (guest) MSR 数量与内存区域。
 * VM-entry interruption-information field：用于向 guest 注入虚拟中断。(Step 6)
 
-## 2.5 实现
+# 2.5 实现
 
 本阶段主要工作是在 [vcpu.rs](https://github.com/equation314/RVM-Tutorial/blob/eef79e25b7b8f2820815d17e735071e7d4099cd4/rvm/src/arch/x86_64/vmx/vcpu.rs) 中实现了一个 `VmxVcpu` 结构，并完成了对  VMCS 的配置。注意此时的 VMCS 配置不是最终的，为了完成相应的功能并保证 guest 正确运行，我们会在之后的阶段对一些字段进行微调。
 
@@ -115,7 +115,7 @@ pub struct VmxVcpu<H: RvmHal> {
 
 此外，我们将不会在 entry/exit 时保存与恢复其他 MSR，因为 hypervisor 没有用到其他 MSR，且目前只有一个 vCPU 而不需要切换。对于 exception 和 I/O bitmap 设为空，表示直通所有 guest 异常与 I/O 指令；而 MSR bitmap 为空表示拦截所有 MSR 读写。我们将在 Step 5 和 Step 6 启用这些 bitmap。
 
-## 2.6 练习
+# 2.6 练习
 
 阅读 Intel SDM Vol. 3C, Chapter 24: Virtual-Machine Control Structures 相关小节，回答以下问题：
 
