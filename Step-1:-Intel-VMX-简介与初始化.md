@@ -4,7 +4,9 @@
 >
 > 架构手册：[Intel 64 and IA-32 Architectures Software Developer’s Manual (SDM) Vol. 3C](https://cdrdv2.intel.com/v1/dl/getContent/671447), Chapter 23
 
-## 1.1 虚拟化基本概念
+---
+
+# 1.1 虚拟化基本概念
 
 * **Host 模式**：系统的最高特权级，运行 hypervisor。
 * **Guest 模式**：比 host 模式特权级低，但能执行 OS 级别的特权指令，运行 guest OS 等需要 OS 级特权操作的软件。
@@ -14,7 +16,7 @@
 * **VM entry**：从 host 模式切换到 guest 模式，开始执行 guest 软件的代码。
 * **VM exit**：从 guest 模式切换回 host 模式 (如执行特定指令、发生中断)，开始执行 hypervisor 的代码。
 
-## 1.2 Intel Virtual-Machine eXtensions (VMX)
+# 1.2 Intel Virtual-Machine eXtensions (VMX)
 
 Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的技术。虽然同为 x86 架构，但 AMD 与 Intel 的硬件虚拟化技术不同，AMD 的被称为 SVM 或 AMD-V。
 
@@ -39,7 +41,7 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 | `VMRESUME`    | 进入 VMX non-root operation (当前 VMCS 非首次进入) |
 | `VMCALL`      | 在 VMX non-root operation 执行，触发 VM exit，从而调用 hypervisor 的功能 (类似 syscall) |
 
-## 1.3 Hypervisor 工作流程
+# 1.3 Hypervisor 工作流程
 
 基于 Intel VMX 实现的 hypervisor，其基本工作流程如下：
 
@@ -48,11 +50,11 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 3. Guest 软件在发生特定事件后，会导致 VM exit，自动切换回 VMX root operation，hypervisor 需要根据 VM exit 的原因采取进一步操作。
 4. Guest 执行完毕，hypervisor 执行 `VMOFF` 指令，退出 VMX 模式。
 
-## 1.4 使能 VMX
+# 1.4 使能 VMX
 
 本节我们介绍如何使能 VMX 模式。
 
-### 1.4.1 检查 VMX 支持情况
+## 1.4.1 检查 VMX 支持情况
 
 首先，我们需要检查当前硬件平台是否支持 VMX 指令扩展，这一步又可以细分为两种情况：
 
@@ -63,11 +65,11 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 
 对于 BIOS 支持情况，需要查询 `IA32_FEATURE_CONTROL` MSR 的相关位，具体判断逻辑参见代码与架构手册。
 
-### 1.4.2 (可选) 检查相关系统寄存器
+## 1.4.2 (可选) 检查相关系统寄存器
 
 在使能 VMX 之前，一般还需要检查相关系统寄存器的某些位设置是否符合要求，并检查 VMX 的一些子功能是否被支持，这不影响 VMX 的使能成功，但便于在使能失败或后续操作失败时排查原因。感兴趣的可以参见代码与架构手册。
 
-### 1.4.3 执行 VMXON
+## 1.4.3 执行 VMXON
 
 在执行 `VMXON` 指令前，需要先将 `CR4` 的 `VMXE` 位 (13 位) 设为 1。然后创建 **VMXON region**，这是一块 4KB 大小 4KB 对齐的特殊内存，其物理地址将作为操作数提供给 `VMXON` 指令。VMXON region 还需要满足特定的格式：前 4 字节的低 31 位需要设置为 **VMCS revision identifier**，该值可以在 `IA32_VMX_BASIC` MSR 的低 31 位中查到。
 
@@ -75,7 +77,7 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 
 如果已使能 VMX，并在 guest 运行结束后要关闭 VMX，应当先执行 `VMXOFF` 指令，再将 `CR4` 的 `VMXE` 位清除。
 
-### 1.4.4 小结
+## 1.4.4 小结
 
 最后，总结一下使能 VMX 的一般流程：
 
@@ -86,7 +88,7 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 5. 设置 `CR4` 的 `VMXE` 位。
 6. 传入 VMXON region 物理地址，执行 `VMXON` 指令。
 
-## 1.5 实现
+# 1.5 实现
 
 本阶段主要工作是搭建了 rvm crate 的基本框架，并使能 VMX。其主要逻辑位于 [rvm/src/arch/x86_64/vmx/mod.rs](https://github.com/equation314/RVM-Tutorial/blob/c3c31e4de36c03b9336840e8a37bb684a9c5c7cd/rvm/src/arch/x86_64/vmx/mod.rs)。
 
@@ -143,6 +145,6 @@ pub trait RvmHal {
 }
 ```
 
-## 1.6 练习
+# 1.6 练习
 
 1. 阅读 Intel SDM Vol. 3C, Chapter 23: Introduction to Virtual Machine Extensions (共 4 页)
