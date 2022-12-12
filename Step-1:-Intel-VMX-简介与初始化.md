@@ -4,8 +4,6 @@
 >
 > 架构手册：[Intel 64 and IA-32 Architectures Software Developer’s Manual (SDM) Vol. 3C](https://cdrdv2.intel.com/v1/dl/getContent/671447), Chapter 23
 
----
-
 # 1.1 虚拟化基本概念
 
 * **Host 模式**：系统的最高特权级，运行 hypervisor。
