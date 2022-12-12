@@ -34,7 +34,7 @@ VMCS host 状态会在发生 VM exit 而从 non-root 切换回 root 时，从 VM
 * 段基址 (base address)：`FS base`、`GS base`、`TR base`、`GDTR base`、`IDTR base`。
 * 一些 MSR，如 `IA32_PAT`、`IA32_EFER`。
 
-在配置时，一般直接将它们设为当前 (host 模式) 的状态即可。但是 `RIP` 应该设为 VM exit 处理函数的地址，`RSP` 应该设为处理 VM exit 时的栈指针。
+在配置时，一般直接将它们设为当前 (host) 的状态即可。但是 `RIP` 应该设为 VM exit 处理函数的地址，`RSP` 应该设为处理 VM exit 时的栈指针。
 
 需要注意，VMCS 也不是包含了所有的机器状态，如 `RAX`、`RBX` 等通用寄存器就不在 VMCS 字段中，因此它们需要在 VM entry/exit 时由软件实现保存与恢复。
 
@@ -59,7 +59,7 @@ VMCS guest 状态会在发生 VM entry 时从 VMCS 自动加载进处理器中�
 * Pin-based VM-execution controls：用于配置 hypervisor 对 guest 异步事件的拦截 (例如中断)。
 * Processor-based VM-execution controls：又可分为 primary processor-based 和 secondary processor-based，用于配置 hypervisor 对 guest 同步事件的拦截 (例如执行特定的指令)。
 * Exception bitmap：用于配置 hypervsior 对 guest 异常的拦截。
-* I/O-bitmap address：用于配置 hypervisor 对 guest 读写特定 I/O 端口的的拦截。
+* I/O-bitmap address：用于配置 hypervisor 对 guest 读写特定 I/O 端口的拦截。
 * MSR-bitmap address：用于配置 hypervisor 对 guest 读写特定 MSR 的拦截。
 * Extended-page-table pointer：指定扩展页表 (EPT) 的基址。(Step 4)
 
@@ -101,19 +101,19 @@ pub struct VmxVcpu<H: RvmHal> {
 
 在 `vmcs_setup` 中，首先执行 `VMCLEAR` 和 `VMPTRLD` 指令激活 VMCS，然后又分 host、guest、control 三部分进行分别配置。其中对 VMCS 字段的读写实现在 [vmcs.rs](https://github.com/equation314/RVM-Tutorial/blob/eef79e25b7b8f2820815d17e735071e7d4099cd4/rvm/src/arch/x86_64/vmx/vmcs.rs) 中。
 
-在 `setup_vmcs_host` 中，大多数 host 状态通过直接读取对应的系统状态进行配置，除了 `RSP` 和 `RIP`，它们会在 Step 3 中被设为合适的值。
+在 `setup_vmcs_host` 中，大多数 host 状态通过直接读取当前对应的系统状态进行配置，除了 `RSP` 和 `RIP`，它们会在 Step 3 中被设为合适的值。
 
 在 `setup_vmcs_guest` 中，我们先配置 guest 的 `CR0` 禁用保护模式与分页，并只设置 `CR4` 的 `VMXE` 位。同时还配置了 `CR0`/`CR4` 的 guest/host masks 和 read shadows，这些字段会影响对 guest 读写 `CR0`/`CR4` 的拦截 (详见 SDM Vol. 3C, Section 24.6.6)。之后，我们使用一个宏 `set_guest_segment!` 来配置 guest 的段寄存器，其中基址与选择子全为 0，界限全为 `0xffff`，访问权限为 16 位。其他系统状态也都设为了默认值。
 
-在 `setp_vmcs_control` 中，我们通过 `vmcs::set_control` 函数，可对设置或清除指定控制字段的某些位，包括：
+在 `setp_vmcs_control` 中，我们通过 `vmcs::set_control` 函数，可设置或清除指定控制字段的某些位，包括：
 
-* 在 Pin-based controls 设置了 NMI 中断拦截。
-* 在 primary processor-based controls 取消了对 `CR3` 读写的拦截。
+* 在 Pin-based controls 设置了 NMI 中断拦截，取消外部中断拦截。
+* 在 primary processor-based controls 取消了 `CR3` 读写拦截。
 * 在 secondary processor-base controls 中设置了 guest 能使用 `RDTSCP` 和 `INVPCID` 指令。
 * 在 exit controls 中设置了退出时为 64 位 host、自动切换 host/guest 的 `IA32_PAT` 与 `IA32_EFER`。
 * 在 entry controls 中设置了进入时自动载入 guest `IA32_PAT` 与 `IA32_EFER`。
 
-此外，我们将不会在 entry/exit 时保存与恢复其他 MSR，因为 hypervisor 没有用到其他 MSR，且目前只有一个 vCPU 而不需要切换。对于 exception 和 I/O bitmap 设为空表示直通所有 guest 异常与 I/O 指令，而 MSR bitmap 为空表示拦截所有 MSR 读写。我们将在 Step 5 和 Step 6 启用这些 bitmap。
+此外，我们将不会在 entry/exit 时保存与恢复其他 MSR，因为 hypervisor 没有用到其他 MSR，且目前只有一个 vCPU 而不需要切换。对于 exception 和 I/O bitmap 设为空，表示直通所有 guest 异常与 I/O 指令；而 MSR bitmap 为空表示拦截所有 MSR 读写。我们将在 Step 5 和 Step 6 启用这些 bitmap。
 
 ## 2.6 练习
 
