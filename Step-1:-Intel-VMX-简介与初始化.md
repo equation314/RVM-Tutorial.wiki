@@ -1,6 +1,6 @@
 在本阶段，我们将对虚拟化中的基本概念，以及 Intel VMX 指令扩展进行简单介绍。在代码部分，将实现 VMX 模式的使能与关闭。
 
-> 代码：https://github.com/equation314/RVM-Tutorial/commit/636aeb645551ba665cb7e8ca0879dfd3573adc14
+> 代码：https://github.com/equation314/RVM-Tutorial/commit/cb8767256b9e444a778d480f75b96be0fba197e0
 >
 > 架构手册：[Intel 64 and IA-32 Architectures Software Developer’s Manual (SDM) Vol. 3C](https://cdrdv2.intel.com/v1/dl/getContent/671447), Chapter 23
 
