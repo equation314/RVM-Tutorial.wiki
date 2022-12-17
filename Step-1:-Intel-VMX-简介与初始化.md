@@ -1,6 +1,6 @@
 在本阶段，我们将对虚拟化中的基本概念，以及 Intel VMX 指令扩展进行简单介绍。在代码部分，将实现 VMX 模式的使能与关闭。
 
-> 代码：https://github.com/equation314/RVM-Tutorial/commit/ca0d420c82429d0fa111ec5bffc47508491da3ad
+> 代码：https://github.com/equation314/RVM-Tutorial/commit/636aeb645551ba665cb7e8ca0879dfd3573adc14
 >
 > 架构手册：[Intel 64 and IA-32 Architectures Software Developer’s Manual (SDM) Vol. 3C](https://cdrdv2.intel.com/v1/dl/getContent/671447), Chapter 23
 
@@ -8,7 +8,7 @@
 
 * **Host 模式**：系统的最高特权级，运行 hypervisor。
 * **Guest 模式**：比 host 模式特权级低，但能执行 OS 级别的特权指令，运行 guest OS 等需要 OS 级特权操作的软件。
-* **Hypervisor**：也叫 virtual-machine monitors (VMM)，运行在具有最高特权级的 host 模式，拥有硬件资源的完全控制权限，并为 guest 软件创建 VCPU 以运行。
+* **Hypervisor**：也叫 virtual-machine monitors (VMM)，运行在具有最高特权级的 host 模式，拥有硬件资源的完全控制权限，并为 guest 软件创建 vCPU 以运行。
 * **Guest 软件**：运行在 guest 模式的软件 (一般是一个操作系统，即 guest OS)，比 hypervisor 特权级低，执行特定指令时会被 hypervisor 拦截 (intercept)，在受控情况下访问硬件资源。类似于传统 OS 中的进程，hypervisor 可创建多个 guest OS。
 * **VCPU**：由 hypervisor 虚拟出来的，运行 guest 软件所需的 CPU 状态。类似于传统 OS 中的线程，一个 guest OS 可具有多个 vCPU。
 * **VM entry**：从 host 模式切换到 guest 模式，开始执行 guest 软件的代码。
@@ -44,9 +44,10 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 基于 Intel VMX 实现的 hypervisor，其基本工作流程如下：
 
 1. Hypervisor 执行 `VMXON` 指令，使能 VMX，进入 VMX root operation。
-2. Hypervisor 执行 `VMLAUNCH`/`VMRESUME` 指令，发生 VM entry，切换到 VMX non-root operation，执行 guest 代码。
-3. Guest 软件在发生特定事件后，会导致 VM exit，自动切换回 VMX root operation，hypervisor 需要根据 VM exit 的原因采取进一步操作。
-4. Guest 执行完毕，hypervisor 执行 `VMOFF` 指令，退出 VMX 模式。
+2. Hypervisor 配置 VMCS。
+3. Hypervisor 执行 `VMLAUNCH`/`VMRESUME` 指令，发生 VM entry，切换到 VMX non-root operation，执行 guest 代码。
+4. Guest 软件在发生特定事件后，会导致 VM exit，自动切换回 VMX root operation，hypervisor 需要根据 VM exit 的原因采取进一步操作。
+5. Guest 执行完毕，hypervisor 执行 `VMOFF` 指令，退出 VMX 模式。
 
 # 1.4 使能 VMX
 
