@@ -1,6 +1,6 @@
 在本阶段，我们将介绍并配置 VMX 中的一个重要数据结构 VMCS，做好运行 guest 代码之前的最后准备。
 
-> 代码：https://github.com/equation314/RVM-Tutorial/commit/eef79e25b7b8f2820815d17e735071e7d4099cd4
+> 代码：https://github.com/equation314/RVM-Tutorial/commit/a43744571ffbd4cdb44211615f499d6277071685
 >
 > 架构手册：[Intel 64 and IA-32 Architectures Software Developer’s Manual (SDM) Vol. 3C](https://cdrdv2.intel.com/v1/dl/getContent/671447), Chapter 24
 
