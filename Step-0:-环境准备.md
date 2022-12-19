@@ -1,14 +1,16 @@
 # 0.1 开发环境
 
 * 硬件：
-    + 具有 Intel CPU 的计算机，且支持 VT-x (一般都支持)
+    + 具有 Intel CPU 的计算机
+    + 支持 VT-x (一般都支持)，并在 BIOS 中已起用
 * 软件：
-    + 启用了 KVM 的 Linux 操作系统 (不能是虚拟机)。
+    + 建议安装 Ubuntu 等 Linux 操作系统 (不能是虚拟机)
+    + 已启用 KVM
 
         > 由于我们要在 QEMU 里运行我们的 hypervisor，相当于在虚拟机里运行虚拟机，所以需要用 KVM 提供嵌套虚拟化支持。[KVM 启用方法](https://www.linux-kvm.org/page/Choose_the_right_kvm_%26_kernel_version)。
 
     + [QEMU](https://www.qemu.org/download/) >= 7.0.0
-    + [Rust](https://www.rust-lang.org) 工具链
+    + [Rust](https://www.rust-lang.org) 工具链 (nightly-2022-11-03)
 
 # 0.2 代码组织结构
 
@@ -27,4 +29,4 @@
 3. 初始化串口输出、[Local APIC](https://wiki.osdev.org/APIC) 时钟，设置中断与异常处理程序。
 4. 初始化内存分配器，包括内核堆分配器和物理页帧分配器。
 
-本教程将侧重 hypervisor 功能的实现，因此不对以上的 OS 基本功能进行过多介绍。
+这些功能已在 [step0](https://github.com/equation314/RVM-Tutorial/tree/4afc124b6e838e2750df17de212bbca3be3fb7f2) 实现。本教程将侧重 hypervisor 功能的实现，因此不对以上的 OS 基本功能进行过多介绍。
