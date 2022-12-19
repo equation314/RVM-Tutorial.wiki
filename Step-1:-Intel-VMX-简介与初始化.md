@@ -8,11 +8,12 @@
 
 * **Host 模式**：系统的最高特权级，运行 hypervisor。
 * **Guest 模式**：比 host 模式特权级低，但能执行 OS 级别的特权指令，运行 guest OS 等需要 OS 级特权操作的软件。
-* **Hypervisor**：也叫 virtual-machine monitors (VMM)，运行在具有最高特权级的 host 模式，拥有硬件资源的完全控制权限，并为 guest 软件创建 vCPU 以运行。
-* **Guest 软件**：运行在 guest 模式的软件 (一般是一个操作系统，即 guest OS)，比 hypervisor 特权级低，执行特定指令时会被 hypervisor 拦截 (intercept)，在受控情况下访问硬件资源。类似于传统 OS 中的进程，hypervisor 可创建多个 guest OS。
-* **VCPU**：由 hypervisor 虚拟出来的，运行 guest 软件所需的 CPU 状态。类似于传统 OS 中的线程，一个 guest OS 可具有多个 vCPU。
+* **Hypervisor**：也叫 virtual-machine monitors (VMM)，运行在具有最高特权级的 host 模式，拥有硬件资源的完全控制权限，并管理其上运行的 guest 软件。
+* **Guest 软件**：运行在 guest 模式的软件 (一般是一个操作系统，即 guest OS)，比 hypervisor 特权级低，执行特定指令时会被 hypervisor 拦截 (intercept)，在受控情况下访问硬件资源。
 * **VM entry**：从 host 模式切换到 guest 模式，开始执行 guest 软件的代码。
 * **VM exit**：从 guest 模式切换回 host 模式 (如执行特定指令、发生中断)，开始执行 hypervisor 的代码。
+* **VCPU**：由 hypervisor 虚拟出来的，运行 guest 软件所需的每 CPU 的私有状态。类似于传统 OS 中的线程，一个 guest OS 可具有多个 vCPU，vCPU 数量也可以多于物理 CPU 数量。
+* **Guest VM**：即我们通常说的虚拟机，除了包含一个或多个 vCPU 外，还包含其他全局的系统状态，如果 guest 物理内存、虚拟设备等。类似于传统 OS 中的进程，hypervisor 可创建多个 guest VM，各运行一个 guest OS。
 
 # 1.2 Intel Virtual-Machine eXtensions (VMX)
 
@@ -22,6 +23,8 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 
 1. **VMX root operation**：即 host 模式，运行 hypervisor。
 2. **VMX non-root operation**：即 guest 模式，运行 guest 软件。
+
+VMX operation 可以和 x86 特权级相结合，如 VMX non-root ring-0 表示 guest 内核态，运行 guest OS；VMX non-root ring-3 表示 guest 用户态，运行 guest 用户程序。
 
 为了配置 VMX non-root operation 的进入、运行、退出，以及保存 guest 的状态，VMX 中还有一个重要数据结构 Virtual-Machine Control Structure (**VMCS**)，我们将在 Step 2 详细介绍。
 
@@ -49,6 +52,8 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 4. Guest 软件在发生特定事件后，会导致 VM exit，自动切换回 VMX root operation，hypervisor 需要根据 VM exit 的原因采取进一步操作。
 5. Guest 执行完毕，hypervisor 执行 `VMOFF` 指令，退出 VMX 模式。
 
+![hypervisor 工作流程](figures/1-flow.svg)
+
 # 1.4 使能 VMX
 
 本节我们介绍如何使能 VMX 模式。
@@ -62,7 +67,12 @@ Intel VMX (也叫 Intel VT-x)，是 Intel 处理器提供的硬件虚拟化的�
 
 对于 CPU 支持情况，是通过 [`CPUID` 指令](https://en.wikipedia.org/wiki/CPUID#EAX=1:_Processor_Info_and_Feature_Bits) 查询 Processor Info and Feature Bits (`EAX=1`) 中的相关位获知。
 
-对于 BIOS 支持情况，需要查询 `IA32_FEATURE_CONTROL` MSR 的相关位，具体判断逻辑参见代码与架构手册。
+对于 BIOS 支持情况，需要查询 `IA32_FEATURE_CONTROL` MSR 的以下两位：
+
+* Bit 0 lock bit：如果设置，无法修改该 MSR；如果不设置，无法执行 `VMXON`。
+* Bit 2 enables VMXON outside SMX operation：如果不设置，无法 (在 SMX 模式外) 执行 `VMXON`。
+
+我们希望这两个位都已被设为了 1，否则就要重新设置。不过在 bit 0 为 1，而 bit 2 为 0 时，我们既无法使用 `VMXON` 指令，又无法修改该 MSR。此时说明 VMX 被 BIOS 禁用，需要在 BIOS 中手动开启。
 
 ## 1.4.2 (可选) 检查相关系统寄存器
 
