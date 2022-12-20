@@ -85,7 +85,7 @@ VMCS guest 状态会在发生 VM entry 时从 VMCS 自动加载进处理器中�
 
 # 2.5 实现
 
-本阶段主要工作是在 [vcpu.rs](https://github.com/equation314/RVM-Tutorial/blob/eef79e25b7b8f2820815d17e735071e7d4099cd4/rvm/src/arch/x86_64/vmx/vcpu.rs) 中实现了一个 `VmxVcpu` 结构，并完成了对  VMCS 的配置。注意此时的 VMCS 配置不是最终的，为了完成相应的功能并保证 guest 正确运行，我们会在之后的阶段对一些字段进行微调。
+本阶段主要工作是在 [vcpu.rs](https://github.com/equation314/RVM-Tutorial/blob/d5808f7b3e52bd5350dc6a220e7831732cc2c411/rvm/src/arch/x86_64/vmx/vcpu.rs) 中实现了一个 `VmxVcpu` 结构，并完成了对  VMCS 的配置。注意此时的 VMCS 配置不是最终的，为了完成相应的功能并保证 guest 正确运行，我们会在之后的阶段对一些字段进行微调。
 
 `VmxVcpu` 结构如下，包含该 vCPU 对应的 VMCS，以及所有通用寄存器：
 
@@ -99,7 +99,7 @@ pub struct VmxVcpu<H: RvmHal> {
 
 在 `VmxVcpu::new()` 中，首先分配并初始化了 VMCS，然后调用 `vmcs_setup` 配置 VMCS。
 
-在 `vmcs_setup` 中，首先执行 `VMCLEAR` 和 `VMPTRLD` 指令激活 VMCS，然后又分 host、guest、control 三部分进行分别配置。其中对 VMCS 字段的读写实现在 [vmcs.rs](https://github.com/equation314/RVM-Tutorial/blob/eef79e25b7b8f2820815d17e735071e7d4099cd4/rvm/src/arch/x86_64/vmx/vmcs.rs) 中。
+在 `vmcs_setup` 中，首先执行 `VMCLEAR` 和 `VMPTRLD` 指令激活 VMCS，然后又分 host、guest、control 三部分进行分别配置。其中对 VMCS 字段的读写实现在 [vmcs.rs](https://github.com/equation314/RVM-Tutorial/blob/d5808f7b3e52bd5350dc6a220e7831732cc2c411/rvm/src/arch/x86_64/vmx/vmcs.rs) 中。
 
 在 `setup_vmcs_host` 中，大多数 host 状态通过直接读取当前对应的系统状态进行配置，除了 `RSP` 和 `RIP`，它们会在 Step 3 中被设为合适的值。
 
@@ -126,8 +126,8 @@ pub struct VmxVcpu<H: RvmHal> {
     4. 打开或关闭 guest 的中断
     5. 拦截 guest 缺页异常 (#PF)
     6. 拦截所有 guest I/O 指令 (x86 `IN`/`OUT`/`INS`/`OUTS` 等)
-    7. 只拦截 guest 对串口的 I/O 读写 (I/O 端口为 `0x3f8`)
+    7. *只拦截 guest 对串口的 I/O 读写 (I/O 端口为 `0x3f8`)
     8. 拦截所有 guest MSR 读写
-    9. 只拦截 guest 对 `IA32_EFER` MSR 的写入
-    10. 只拦截 guest 对 `CR0` 控制寄存器 `PG` 位 (31 位) 的写入
-3. 如果要在单核 hypervisor 中交替运行两个 vCPU，应该如何操作 VMCS？
+    9. *只拦截 guest 对 `IA32_EFER` MSR 的写入
+    10. *只拦截 guest 对 `CR0` 控制寄存器 `PG` 位 (31 位) 的写入
+3. *如果要在单核 hypervisor 中交替运行两个 vCPU，应该如何操作 VMCS？
