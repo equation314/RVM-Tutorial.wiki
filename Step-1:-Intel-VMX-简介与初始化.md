@@ -13,7 +13,7 @@
 * **VM entry**：从 host 模式切换到 guest 模式，开始执行 guest 软件的代码。
 * **VM exit**：从 guest 模式切换回 host 模式 (如执行特定指令、发生中断)，开始执行 hypervisor 的代码。
 * **VCPU**：由 hypervisor 虚拟出来的，运行 guest 软件所需的每 CPU 的私有状态。类似于传统 OS 中的线程，一个 guest OS 可具有多个 vCPU，vCPU 数量也可以多于物理 CPU 数量。
-* **Guest VM**：即我们通常说的虚拟机，除了包含一个或多个 vCPU 外，还包含其他全局的系统状态，如果 guest 物理内存、虚拟设备等。类似于传统 OS 中的进程，hypervisor 可创建多个 guest VM，各运行一个 guest OS。
+* **Guest VM**：即我们通常说的虚拟机，除了包含一个或多个 vCPU 外，还包含其他全局的系统状态，如 guest 物理内存、虚拟设备等。类似于传统 OS 中的进程，hypervisor 可创建多个 guest VM，各运行一个 guest OS。
 
 # 1.2 Intel Virtual-Machine eXtensions (VMX)
 
