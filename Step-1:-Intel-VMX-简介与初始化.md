@@ -99,7 +99,7 @@ VMX operation 可以和 x86 特权级相结合，如 VMX non-root ring-0 表示 
 
 # 1.5 实现
 
-本阶段主要工作是搭建了 rvm crate 的基本框架，并使能 VMX。其主要逻辑位于 [rvm/src/arch/x86_64/vmx/mod.rs](https://github.com/equation314/RVM-Tutorial/blob/c3c31e4de36c03b9336840e8a37bb684a9c5c7cd/rvm/src/arch/x86_64/vmx/mod.rs)。
+本阶段主要工作是搭建了 rvm crate 的基本框架，并使能 VMX。其主要逻辑位于 [rvm/src/arch/x86_64/vmx/mod.rs](https://github.com/equation314/RVM-Tutorial/blob/cb8767256b9e444a778d480f75b96be0fba197e0/rvm/src/arch/x86_64/vmx/mod.rs)。
 
 首先是检查 VMX 的支持情况，Rust 可使用 [raw_cpuid](https://docs.rs/raw-cpuid/latest/raw_cpuid/) 库来进行 `CPUID` 各功能的查询:
 
@@ -113,7 +113,7 @@ pub fn has_hardware_support() -> bool {
 }
 ```
 
-`VmxPerCpuState` (以及架构无关的 `RvmPerCpu`) 是一个 per-CPU 结构，用于管理每个 CPU 私有的虚拟化相关状态 (如 VMXON region)，由 rvm crate 的调用者创建。不过本项目只提供单核的 hypervisor 实现，无需特别考虑，直接在 [hypervisor/src/hv/mod.rs](https://github.com/equation314/RVM-Tutorial/blob/c3c31e4de36c03b9336840e8a37bb684a9c5c7cd/hypervisor/src/hv/mod.rs) 中 `run` 函数的栈上创建：
+`VmxPerCpuState` (以及架构无关的 `RvmPerCpu`) 是一个 per-CPU 结构，用于管理每个 CPU 私有的虚拟化相关状态 (如 VMXON region)，由 rvm crate 的调用者创建。不过本项目只提供单核的 hypervisor 实现，无需特别考虑，直接在 [hypervisor/src/hv/mod.rs](https://github.com/equation314/RVM-Tutorial/blob/cb8767256b9e444a778d480f75b96be0fba197e0/hypervisor/src/hv/mod.rs) 中 `run` 函数的栈上创建：
 
 ```Rust
 pub fn run() {
@@ -136,9 +136,9 @@ pub fn run() {
 * 设置 `CR4` 的 `VMXE` 位。
 * 传入 VMXON region 物理地址，执行 `VMXON` 指令。
 
-在 [msr.rs](https://github.com/equation314/RVM-Tutorial/blob/c3c31e4de36c03b9336840e8a37bb684a9c5c7cd/rvm/src/arch/x86_64/msr.rs) 中，我们通过 `Msr` 结构体实现了对各种 MSR 寄存器 (Model-Specific Registers) 的读写。
+在 [msr.rs](https://github.com/equation314/RVM-Tutorial/blob/cb8767256b9e444a778d480f75b96be0fba197e0/rvm/src/arch/x86_64/msr.rs) 中，我们通过 `Msr` 结构体实现了对各种 MSR 寄存器 (Model-Specific Registers) 的读写。
 
-此外，由于 rvm 是作为一个独立的库，并不具有内存分配功能。所以 rvm 中只会调用内存分配和释放的接口，而具体的实现在 hypervisor 调用时 rvm 时传入，这是通过 [hal.rs](https://github.com/equation314/RVM-Tutorial/blob/c3c31e4de36c03b9336840e8a37bb684a9c5c7cd/rvm/src/hal.rs) 中的 `trait RvmHal` 来实现的。除了内存分配外，物理地址和虚拟地址的相互转换也是通过这种方式提供给 rvm 的：
+此外，由于 rvm 是作为一个独立的库，并不具有内存分配功能。所以 rvm 中只会调用内存分配和释放的接口，而具体的实现在 hypervisor 调用时 rvm 时传入，这是通过 [hal.rs](https://github.com/equation314/RVM-Tutorial/blob/cb8767256b9e444a778d480f75b96be0fba197e0/rvm/src/hal.rs) 中的 `trait RvmHal` 来实现的。除了内存分配外，物理地址和虚拟地址的相互转换也是通过这种方式提供给 rvm 的：
 
 ```Rust
 // The Interfaces which the underlying software (kernel or hypervisor) must implement.
