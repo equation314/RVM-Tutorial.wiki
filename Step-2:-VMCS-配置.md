@@ -22,6 +22,8 @@ VMCS 所在的内存被称为 **VMCS region**，与 VMXON region 一样，也是
 1. `VMCLEAR`：将该 VMCS 设为“干净的”，使得其可以被激活。
 2. `VMPTRLD`：将该 VMCS 激活，即将该 VMCS 与当前物理 CPU 绑定，该 VMCS 就被称为“当前 VMCS”，之后的 `VMREAD`/`VMWRITE`/`VMLAUNCH`/`VMRESUME` 指令只对当前 VMCS 生效。对应的还有 `VMPTRST` 指令，用于取得当前的 VMCS pointer (在本项目中不需要用到)。
 
+![VMCLEAR 与 VMPTRLD](figures/2-vmclear.svg)
+
 访问 VMCS 中的字段不能直接使用内存读写指令，而是要用专门的 `VMREAD`/`VMWRITE` 指令。
 
 # 2.2 VMCS Host 状态
@@ -29,7 +31,7 @@ VMCS 所在的内存被称为 **VMCS region**，与 VMXON region 一样，也是
 VMCS host 状态会在发生 VM exit 而从 non-root 切换回 root 时，从 VMCS 自动加载进处理器中，但无需在 VM entry 时保存。这些状态主要包括：
 
 * 控制寄存器：`CR0`、`CR3`、`CR4`。
-* 指令指针域栈指针：`RIP`、`RSP`。
+* 指令指针与栈指针：`RIP`、`RSP`。
 * 段选择子 (selector)：`CS`、`SS`、`DS`、`ES`、`FS`、`GS`、`TR`。
 * 段基址 (base address)：`FS base`、`GS base`、`TR base`、`GDTR base`、`IDTR base`。
 * 一些 MSR，如 `IA32_PAT`、`IA32_EFER`。
@@ -65,7 +67,7 @@ VMCS guest 状态会在发生 VM entry 时从 VMCS 自动加载进处理器中�
 
 以上字段除了带 address、pointer 外的都是一个 bitmap，将相应的位设为 1 或 0 就表示启用或关闭了相应的功能。
 
-需要注意，对 pin-based、primary processor-based、secondary processor-based VM-execution controls 以及下文的 VM-exit controls、VM-entry controls 的配置较为繁琐，因为不同的 CPU 对不同的位的支持情况不同，需要根据支持情况设置未用到的位的默认值。感兴趣的参见代码或 SDM Vol. 3C 附录 A.2 ~ A.5。
+需要注意，对 pin-based、primary processor-based、secondary processor-based VM-execution controls 以及下文的 VM-exit controls、VM-entry controls 的配置较为繁琐。因为同一个字段，不同的 CPU 对各个位的支持情况 (默认值和允许值) 不同，需要根据支持情况设置未用到的位的默认值。感兴趣的参见代码或 SDM Vol. 3D 附录 A.2 ~ A.5。
 
 ## 2.4.2 VM-Exit Control Fields
 
@@ -74,14 +76,14 @@ VMCS guest 状态会在发生 VM entry 时从 VMCS 自动加载进处理器中�
 * VM-exit MSR-store count、VM-exit MSR-store address：VM exit 时要保存的 (guest) MSR 数量与内存区域。
 * VM-exit MSR-load count、VM-exit MSR-load address：VM exit 时要载入的 (host) MSR 数量与内存区域。
 
-因为除了 `IA32_EFER`、`IA32_PAT` 等少量 MSR 外，VMCS 中没有空间存储其他 MSR 了。这样的设计也使得在 VM exit 时避免切换不常用的 MSR，从而减少 guest 与 host 间的切换开销。VM-entry control fields 中也有类似的字段。
+因为除了 `IA32_EFER`、`IA32_PAT` 等少量 MSR 外，VMCS 中没有空间存储其他 MSR 了，因此在这里指定了一个要额外保存与恢复的 MSR 的列表。这样的设计也使得在 VM exit 时避免切换不常用的 MSR，从而减少 guest 与 host 间的切换开销。VM-entry control fields 中也有类似的字段。
 
 ## 2.4.3 VM-Entry Control Fields
 
 这些字段用于控制在 VM entry 发生时处理器的行为。除了 VM-entry controls 外，还有：
 
 * VM-entry MSR-load count、VM-entry MSR-load address：VM entry 时要载入的 (guest) MSR 数量与内存区域。
-* VM-entry interruption-information field：用于向 guest 注入虚拟中断。(Step 6)
+* VM-entry interruption-information field：用于向 guest 注入虚拟中断或异常。(Step 6)
 
 # 2.5 实现
 
@@ -97,9 +99,9 @@ pub struct VmxVcpu<H: RvmHal> {
 }
 ```
 
-在 `VmxVcpu::new()` 中，首先分配并初始化了 VMCS，然后调用 `vmcs_setup` 配置 VMCS。
+在 `VmxVcpu::new()` 中，首先分配并初始化了 VMCS，然后调用 `setup_vmcs` 配置 VMCS。
 
-在 `vmcs_setup` 中，首先执行 `VMCLEAR` 和 `VMPTRLD` 指令激活 VMCS，然后又分 host、guest、control 三部分进行分别配置。其中对 VMCS 字段的读写实现在 [vmcs.rs](https://github.com/equation314/RVM-Tutorial/blob/d5808f7b3e52bd5350dc6a220e7831732cc2c411/rvm/src/arch/x86_64/vmx/vmcs.rs) 中。
+在 `setup_vmcs` 中，首先执行 `VMCLEAR` 和 `VMPTRLD` 指令激活 VMCS，然后又分 host、guest、control 三部分进行分别配置。其中对 VMCS 字段的读写实现在 [vmcs.rs](https://github.com/equation314/RVM-Tutorial/blob/d5808f7b3e52bd5350dc6a220e7831732cc2c411/rvm/src/arch/x86_64/vmx/vmcs.rs) 中。
 
 在 `setup_vmcs_host` 中，大多数 host 状态通过直接读取当前对应的系统状态进行配置，除了 `RSP` 和 `RIP`，它们会在 Step 3 中被设为合适的值。
 
@@ -107,13 +109,15 @@ pub struct VmxVcpu<H: RvmHal> {
 
 在 `setp_vmcs_control` 中，我们通过 `vmcs::set_control` 函数，可设置或清除指定控制字段的某些位，包括：
 
-* 在 Pin-based controls 设置了 NMI 中断拦截，取消外部中断拦截。
+* 在 pin-based controls 设置了 NMI 中断拦截，取消外部中断拦截。
 * 在 primary processor-based controls 取消了 `CR3` 读写拦截。
 * 在 secondary processor-base controls 中设置了 guest 能使用 `RDTSCP` 和 `INVPCID` 指令。
 * 在 exit controls 中设置了退出时为 64 位 host、自动切换 host/guest 的 `IA32_PAT` 与 `IA32_EFER`。
 * 在 entry controls 中设置了进入时自动载入 guest `IA32_PAT` 与 `IA32_EFER`。
 
-此外，我们将不会在 entry/exit 时保存与恢复其他 MSR，因为 hypervisor 没有用到其他 MSR，且目前只有一个 vCPU 而不需要切换。对于 exception 和 I/O bitmap 设为空，表示直通所有 guest 异常与 I/O 指令；而 MSR bitmap 为空表示拦截所有 MSR 读写。我们将在 Step 5 和 Step 6 启用这些 bitmap。
+此外，我们将不会在 entry/exit 时保存与恢复其他 MSR，因为 hypervisor 没有用到其他 MSR，且目前只有一个 vCPU 而不需要切换。
+
+对于 exception 和 I/O bitmap 设为空，表示直通所有 guest 异常与 I/O 指令；而 MSR bitmaps 为空表示拦截所有 MSR 读写。我们将在 Step 5 启用 MSR bitmaps。
 
 # 2.6 练习
 
