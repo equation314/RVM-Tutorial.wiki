@@ -47,7 +47,7 @@ unsafe extern "C" fn test_guest() -> ! {
 
 由于在我们的实现中，通过 `VMLAUNCH` 进入 guest 后，不再执行之后的指令。当发生 VM exit 回到 host 模式时，也是跳转到 VM exit 处理函数，并不会回到 `VMLAUNCH` 之后。VM exit 时也无需用到之前保存的 host 通用寄存器。因此，我们可以无需保存与恢复每次 VM entry 前的 host 通用寄存器。
 
-为了方便实现 guest 通用寄存器的保存与恢复，我们可以将栈临时切换到 guest 通用寄存器所在的内存，然后通过 `push`/`pop` 指令实现保存与恢复。但在 VM exit 保存完 guest 通用寄存器后，需要进行栈的恢复，因此我们还需保存 VM entry 前的栈指针 (host `RSP`) 并在之后恢复，使得处理 VM exit 时能继续使用进入 guest 前的那个栈。详见下图和相关代码。
+为了方便实现 guest 通用寄存器的保存与恢复，我们可以将栈临时切换到 guest 通用寄存器所在的内存，然后通过 `PUSH`/`POP` 指令实现保存与恢复。但在 VM exit 保存完 guest 通用寄存器后，需要进行栈的恢复，因此我们还需保存 VM entry 前的栈指针 (host `RSP`) 并在之后恢复，使得处理 VM exit 时能继续使用进入 guest 前的那个栈。详见下图和相关代码。
 
 ![VCPU 上下文切换](figures/3-context-switch.svg)
 
@@ -103,6 +103,88 @@ unsafe extern "C" fn test_guest() -> ! {
 但目前我们的 hypervisor 不对 guest 提供任何 hypercall 结构，就无需处理。不过需要让 guest `RIP` 加上 `VMCALL` 指令的长度，使得之后通过 `VMRESUME` 再次进入 guest 时，能够跳过 `VMCALL` 指令，从下一条指令开始执行。
 
 # 3.5 实现
+
+本阶段主要工作是实现了 `VmxVcpu::run()` 函数：
+
+```rust
+#[repr(C)]
+pub struct VmxVcpu<H: RvmHal> {
+    guest_regs: GeneralRegisters,
+    host_stack_top: u64,
+    vmcs: VmxRegion<H>,
+}
+
+impl<H: RvmHal> VmxVcpu<H> {
+    pub fn run(&mut self) -> ! {
+        VmcsHostNW::RSP
+            .write(&self.host_stack_top as *const _ as usize)
+            .unwrap();
+        unsafe { self.vmx_launch() }
+    }
+}
+```
+
+该函数首先将 VMCS host `RSP` 设为 `&self.host_stack_top`，即 `VmxVcpu::guest_regs` 结构的末尾，使得发生 VM exit 时可以直接用 `PUSH` 指令保存 guest 通用寄存器到 `VmxVcpu::guest_regs`。
+
+之后进入 `VmxVcpu::vmx_launch()`：
+
+```Rust
+ #[naked]
+unsafe extern "C" fn vmx_launch(&mut self) -> ! {
+    asm!(
+        "mov    [rdi + {host_stack_top}], rsp", // save current RSP to Vcpu::host_stack_top
+        "mov    rsp, rdi",                      // set RSP to guest regs area
+        restore_regs_from_stack!(),
+        "vmlaunch",
+        "jmp    {failed}",
+        host_stack_top = const size_of::<GeneralRegisters>(),
+        failed = sym Self::vmx_entry_failed,
+        options(noreturn),
+    )
+}
+```
+
+这段代码是用纯汇编写成的 (Rust `#[naked]` 属性)，流程如下：
+
+1. 将当前的 host `RSP` 保存进 `self.host_stack_top` (`RDI` 是该函数的第一个参数，即 `self`)。
+2. 切换 host `RSP` 到 `RDI`，即 `self.guest_regs` 结构的开头。
+3. 通过 `restore_regs_from_stack!()` 宏，将 `VmxVcpu::guest_regs` 结构中存储的 guest 通用寄存器依次 pop 出来。
+4. 执行 `VMLAUNCH`，进入 guest。
+5. 如果 `VMLAUNCH` 执行失败，将不会进入 guest，而是执行之后的指令，这里就直通跳转到了错误处理函数 `VmxVcpu::vmx_entry_failed()` (目前处理方式是直接 panic)。
+
+VMCS 中设置了 host `RIP` 为 `VmxVcpu::vmx_exit()` 函数的地址，因此 VM exit 时会直接跳转到该函数：
+
+```Rust
+#[naked]
+unsafe extern "C" fn vmx_exit(&mut self) -> ! {
+    asm!(
+        save_regs_to_stack!(),
+        "mov    r15, rsp",                      // save temporary RSP to r15
+        "mov    rdi, rsp",                      // set the first arg to &Vcpu
+        "mov    rsp, [rsp + {host_stack_top}]", // set RSP to Vcpu::host_stack_top
+        "call   {vmexit_handler}",              // call vmexit_handler
+        "mov    rsp, r15",                      // load temporary RSP from r15
+        restore_regs_from_stack!(),
+        "vmresume",
+        "jmp    {failed}",
+        host_stack_top = const size_of::<GeneralRegisters>(),
+        vmexit_handler = sym Self::vmexit_handler,
+        failed = sym Self::vmx_entry_failed,
+        options(noreturn),
+    );
+}
+```
+
+其流程如下：
+
+1. 通过 `save_regs_to_stack!()` 宏，向 `VmxVcpu::guest_regs` push guest 通用寄存器 (之前已设置 VMCS host `RSP`)。
+2. 保存此时的 host `RSP` 到临时寄存器 `R15`，便于之后再次 VM entry 时恢复 guest 通用寄存器。
+3. 将 `RDI` 设为 `RSP`，即接下来的函数调用的第一个参数为 `VmxVcpu` 结构。
+4. 从 `VmxVcpu::host_stack_top` 恢复 host `RSP`，即切换到执行 `VmxVcpu::vmx_launch()` 前的栈。
+5. 调用 VM exit 处理函数 `VmxVcpu::vmexit_handler()`。之后会通过 `RvmHal` trait 进一步调用 [hypervisor/src/hv/vmexit.rs](https://github.com/equation314/RVM-Tutorial/blob/169e8d2bdc8bc67daf8f28b5338694d0be1cae5a/hypervisor/src/hv/vmexit.rs) 中的 `vmexit_handler()`。
+6. VM exit 处理完毕，从 `R15` 恢复栈，并恢复 guest 通用寄存器，准备再次进入 guest。
+7. 执行 `VMRESUME`，再次进入 guest。
+8. 如果 `VMRESUME` 执行失败，直通跳转到 `VmxVcpu::vmx_entry_failed()`。
 
 # 3.6 练习
 
