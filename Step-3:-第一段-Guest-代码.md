@@ -24,7 +24,7 @@ unsafe extern "C" fn test_guest() -> ! {
 } // hypevisor/src/hv/mod.rs
 ```
 
-我们要运行的目标 guest 代码很简单，就是不停地执行 hypercall，并每次把 hypercall ID (`RAX`) 加 1。其中没有访问指令、栈操作，没有 I/O、MSR、控制寄存器访问，也没有中断和异常处理，一般情况下也不会发生异常。
+我们要运行的目标 guest 代码很简单，就是不停地执行 hypercall (guest 调用 hypervisor 的服务)，并每次把 hypercall ID (`RAX`) 加 1。其中没有访问指令、栈操作，没有 I/O、MSR、控制寄存器访问，也没有中断和异常处理，一般情况下也不会发生异常。
 
 # 3.2 VCPU 上下文切换
 
@@ -100,7 +100,7 @@ unsafe extern "C" fn test_guest() -> ! {
 
 一般情况下，类似 syscall 的处理，我们需要根据 guest 通用寄存器，取出 hypercall ID、参数等信息，然后根据 hypercall ID 调用相应的 hypervisor 服务。
 
-但目前我们的 hypervisor 不对 guest 提供任何 hypercall 结构，就无需处理。不过需要让 guest `RIP` 加上 `VMCALL` 指令的长度，使得之后通过 `VMRESUME` 再次进入 guest 时，能够跳过 `VMCALL` 指令，从下一条指令开始执行。
+但目前我们的 hypervisor 不对 guest 提供任何 hypercall 服务，就无需处理。不过需要让 guest `RIP` 加上 `VMCALL` 指令的长度，使得之后通过 `VMRESUME` 再次进入 guest 时，能够跳过 `VMCALL` 指令，从下一条指令处开始执行。
 
 # 3.5 实现
 
@@ -177,7 +177,7 @@ unsafe extern "C" fn vmx_exit(&mut self) -> ! {
 
 其流程如下：
 
-1. 通过 `save_regs_to_stack!()` 宏，向 `VmxVcpu::guest_regs` push guest 通用寄存器 (之前已设置 VMCS host `RSP`)。
+1. 通过 `save_regs_to_stack!()` 宏，向 `VmxVcpu::guest_regs` 依次 push guest 通用寄存器 (之前已设置 VMCS host `RSP`)。
 2. 保存此时的 host `RSP` 到临时寄存器 `R15`，便于之后再次 VM entry 时恢复 guest 通用寄存器。
 3. 将 `RDI` 设为 `RSP`，即接下来的函数调用的第一个参数为 `VmxVcpu` 结构。
 4. 从 `VmxVcpu::host_stack_top` 恢复 host `RSP`，即切换到执行 `VmxVcpu::vmx_launch()` 前的栈。
