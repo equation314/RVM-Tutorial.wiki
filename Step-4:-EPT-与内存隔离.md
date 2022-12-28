@@ -96,7 +96,7 @@ VMCS 中有提供了一些与 EPT violation 有关的信息，比如 **Exit qual
 我们在代码中使用一个大数组 `GUEST_PHYS_MEMORY` 表示 guest 的所有物理内存 (16MB)，并如上图所示配置 guest 页表、guest entry、guest `RSP` 等 guest 状态。为了便于实现，guest 页表使用对等映射和大页，映射了 `0 ~ 0x4000_0000` 这段 1GB 大小的 guest 物理内存，且 gVA 等于 gPA。我们用一个 `GuestPhysMemorySet` 结构来管理 guest 的所有物理内存段，并同时构造嵌套页表，其定义如下：
 
 ```Rust
-// hyperviosr/src/hv/gpm.rs
+// hypervisor/src/hv/gpm.rs
 pub struct GuestPhysMemorySet {
     regions: BTreeMap<GuestPhysAddr, MapRegion>,
     npt: NestedPageTable<RvmHalImpl>,
