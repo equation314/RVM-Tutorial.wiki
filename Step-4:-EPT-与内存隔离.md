@@ -140,7 +140,7 @@ unsafe extern "C" fn test_guest() -> ! {
 
 `Level4PageTable` 中实现了页表的映射 `map()`、取消映射 `unmap()`、修改映射 `update()`、查询映射目标 `query()`，其核心是 `get_entry_mut()` 与 `get_entry_mut_or_create()` 这两个函数。
 
-在 [rvm/src/arch/x86_64/vmx/ept.rs](https://github.com/equation314/RVM-Tutorial/blob/a63808c4e35f206649e30e7891d071cb690bf3e3/rvm/src/arch/x86_64/vmx/ept.rs) 中，EPT 使用这套通用的页表结构实现。我们按照 EPT 页表项的格式，为 `EPTFlags` 结构实现了 `GernericPTE` trait，将其作为泛型参数传给 `Level4PageTable` 即可得到 EPT 结构：
+在 [rvm/src/arch/x86_64/vmx/ept.rs](https://github.com/equation314/RVM-Tutorial/blob/a63808c4e35f206649e30e7891d071cb690bf3e3/rvm/src/arch/x86_64/vmx/ept.rs) 中，EPT 使用这套通用的页表结构实现。我们按照 EPT 页表项的格式，为 `EPTEntry` 结构实现了 `GernericPTE` trait，将其作为泛型参数传给 `Level4PageTable` 即可得到 EPT 结构：
 
 ```Rust
 type ExtendedPageTable<H> = Level4PageTable<H, EPTEntry>;
