@@ -78,7 +78,68 @@ MMIO 的访问与普通内存访问无异，主要看访问的物理地址是否
 
 ## 6.2.4 串口 I/O 介绍
 
+Guest NimbOS 和 hypervisor 都会使用串口进行输入输出，与用户交互。但到上一阶段为止，guest 对串口的访问都是直通的，这使得 guest 和 hypervisor 共用一个串口设备，同时访问会造成混乱，因此我们在这里将虚拟化一个串口设备以供 guest 使用。
+
+串口 (serial port) 是一种串行端口，一次只能传输一个数据，与并行端口或并口相对应，是一种非常简单计算机与外界的通信方式。在 x86 上，串口控制器的硬件型号一般为 UART 16550，CPU 通过 I/O 端口对其进行控制。例如 COM1 串口使用 `0x3F8` ~ `0x3FF` 共 8 个端口。如果还有 COM2，则使用 `0x2F8` 开始的 8 个端口。
+
+对于每个 I/O 端口，都对应一个串口控制器的寄存器，其中最重要的是 Data Register (DR) 和 Line Status Register (LSR)。如下表所示：
+
+| 端口偏移 | 寄存器 |
+|-|-|
+| **0** | **Data Register** |
+| 1 | Interrupt Enable Register |
+| 2 | Interrupt Identification and FIFO control registers |
+| 3 | Line Control Register |
+| 4 | Modem Control Register |
+| **5** | **Line Status Register** |
+| 6 | Modem Status Register |
+| 7 | Scratch Register |
+
+当要将数据写入串口时，需要先读 LSR，直到它的第 5 位为 1，否则就一直读，然后往 DR 写入要发送的数据 (一个字节)。
+
+当要从串口中读取数据时，也是先读一下 LSR，这时看第 0 位是否为 1。如果不是，表示目前串口中还没有数据可读；如果是 1，则再读一下 DR，即可读出 1 个字节。
+
+![](figures/6-serial-io.svg)
+
+串口的读写流程如上图所示。我们在 guest NimbOS 和 hypervisor 中也有对串口读写的实现，代码如下：
+
+```Rust
+// hypervisor/src/arch/x86_64/uart16550.rs
+
+// self.data     = Port::new(0x3F8);            INPUT_FULL   = 1 << 0;
+// self.line_sts = Port::new(0x3F8 + 5);        OUTPUT_EMPTY = 1 << 5;
+fn line_sts(&mut self) -> LineStsFlags {
+    unsafe { LineStsFlags::from_bits_truncate(self.line_sts.read()) }
+}
+
+fn putchar(&mut self, c: u8) {
+    while !self.line_sts().contains(LineStsFlags::OUTPUT_EMPTY) {}
+    unsafe { self.data.write(c) };
+}
+fn getchar(&mut self) -> Option<u8> {
+    if self.line_sts().contains(LineStsFlags::INPUT_FULL) {
+        unsafe { Some(self.data.read()) }
+    } else {
+        None
+    }
+}
+```
+
 ## 6.2.5 串口 I/O 模拟
+
+为了模拟串口设备，首先需要拦截 guest 对串口的所有 I/O 访问，因此我们在 VMCS 中配置了对所有 I/O 指令的拦截。Guest 执行任何 I/O 指令，都会触发 VM exit，如果访问的端口在 `0x3F8` ~ `0x3FF` 范围内，就说明访问的是串口。此时 hypervisor 需要模拟 UART 16550 的那些寄存器的行为 (主要就是 DR 与 LSR)。最终，我们会调用 hypervisor 提供的输入输出函数 (`console_getchar()` 与 `console_putchar()`)，实现对串口输入输出的模拟。
+
+对串口写的模拟比较简单，让 LSR 直接返回 `0x20` 即可，即第 5 位一定为 1，这样 guest 读完 LSR 后，就可以直接写 DR 了。而 guest 对 DR 的写，就直接调用 `console_putchar()` 来输出给定的字节。
+
+对于串口读的处理稍有复杂。我们注意到 guest 读串口这一过程可以看做一个生产者消费者模型，可读的字节会不断地被生产出来，而 guest 就通过读 DR 来消耗一个字节。如果生产字节的速度大于 guest 消耗字节的速度，就需要将剩余字节缓存起来。我们在实现中使用一个先进先出队列 (FIFO) 来缓存已生产但还未被 guest 读到的字节。
+
+对于字节的生产，需要 hypervisor 不断调用 `console_getchar()`。关于调用的时机，一种方法是只在真的有输入时才调用，但这样就需要实现串口中断，使每次用户输入时都会产生一个中断。我们的实现采用的是另一种方法：注意到对于一个实现正确的 guest，在读 DR 之前，一定会先读一下 LSR。只要我们在此时尝试“生产字节”，就能保证 guest 在读 DR 时一定有可用字节，而不会有遗漏。因此，我们只需在 guest 读 LSR 时调用 `console_getchar()` 即可。
+
+最后，是对串口模拟的小结，这部分代码实现在 [hypervisor/src/hv/device_emu/uart16550.rs](https://github.com/equation314/RVM-Tutorial/blob/5867c8d1d1d9f70a3e3e1c4455ee6ac6310a33f2/hypervisor/src/hv/device_emu/uart16550.rs)：
+
+* Guest 读 LSR，hypervisor 先调用 `console_getchar()` 检查目前是否有新输入的字节。如果有，则将其加入缓存队列的末尾。最后的返回结果需要看目前缓存队列是否为空，如果为空，返回 `0x20` (第 5 位为 1)；否则，返回 `0x21` (第 5 位和第 0 位都为 1)。
+* Guest 读 DR，hypervisor 从缓存队列开头取走一个字节，返回给 guest。
+* Guest 写 DR，hypervisor 直接调用 `console_putchar()`，输出一个字节。
 
 # 6.3 中断虚拟化
 
