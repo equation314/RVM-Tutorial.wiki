@@ -3,3 +3,94 @@
 > 代码：
 > * 6-1 I/O 虚拟化：https://github.com/equation314/RVM-Tutorial/commit/5867c8d1d1d9f70a3e3e1c4455ee6ac6310a33f2
 > * 6-2 中断虚拟化：https://github.com/equation314/RVM-Tutorial/commit/7687541241aa80db65e8043b50cfa0593bfcfb84
+>
+> 架构手册：[Intel 64 and IA-32 Architectures Software Developer’s Manual, Vol. 3A](https://cdrdv2.intel.com/v1/dl/getContent/671447), Chapter 10
+
+# 6.1 概述：设备虚拟化
+
+对于虚拟化来说，除了最基本的 CPU 与内存外，还包括重要的一部分，那就是外部设备 (device)。外部设备虽然种类繁多，如时钟、串口、网卡、键盘、磁盘控制器等等，但 CPU 与它们的基本交互方式都是一样的，无非就是两种：CPU 通过 I/O 操作调用设备的功能，或是反过来，设备通过中断来调用 CPU 的功能。因此，设备的虚拟化即 **I/O** 与**中断**的虚拟化。
+
+对于虚拟化下 guest 对设备的访问方式，有以下三种：
+
+1. **直通 (pass-through)**：即把一个物理设备完全分配给一个 guest，其他 guest 或是 hypervisor 都无法再使用该设备。这种方法具有最佳的性能，实现起来也非常简单，但是不支持多路复用，即一个设备只能给一个 guest 使用。到上一阶段为止，我们的 guest NimbOS 对设备的访问都是采用直通的方式。
+2. **模拟 (emulation)**：hypervisor 拦截 guest 的 I/O 操作或是发送给 guest 的中断，并根据这些操作模拟设备的功能。这种方法通过 hypervisor 的介入来支持多个 guest 使用同一设备，还能虚拟出物理上不存在的设备。不过缺点是软件模拟的方式实现复杂、开销大。
+3. **半虚拟化 (para-virtualization)**：是对设备模拟的一种优化，通过让 guest 与 host 按照人为规定的接口进行通信，而不需符合真实物理设备的规范。这种方法可以省去一些真实设备规范中的繁琐操作，从而大大提高设备访问速度，并简化设备驱动的实现。比如 [virtio](http://docs.oasis-open.org/virtio/virtio/v1.0/virtio-v1.0.html) 就提供了一套虚拟设备的规范，以此实现的设备驱动在性能与复杂性上都要远远优于按真实设备规范进行的实现。不过这种方式需要在 guest 中实现专门的设备驱动，以此实现的 guest OS 无法在真实物理机器上运行。
+
+| | 直通 | 模拟 | 半虚拟化 |
+|-|-|-|-|
+| 实现方式 | 简单 | 复杂 | 复杂 |
+| 性能开销 | 小 | 大 | 较小 |
+| 多路复用 | 不支持 | 支持 | 支持 |
+| guest OS | 无修改 | 无修改 | 需要修改 |
+
+# 6.2 I/O 虚拟化
+
+首先我们来介绍几种基本的 I/O 方式，然后分别介绍它们的虚拟化方法：
+
+1. **端口映射 I/O** (port-mapped I/O, PMIO)：一个设备被分到一个或多个专用的端口，处理器通过专门的 I/O 指令，对这些端口进行读写，来访问设备。如 x86 使用 `IN`/`OUT` 指令读写 I/O 端口。
+2. **内存映射 I/O** (memory-mapped I/O, MMIO)：一段特殊的内存区域会被映射到设备上，处理器使用普通的内存读写指令，对该内存区域进行读写即可访问设备。这种方式在嵌入式系统中很常见。
+3. **直接内存访问** (DMA)：让设备直接读写物理内存，而无需处理器的介入，从而实现高速访问。
+
+## 6.2.1 PMIO
+
+在 x86 中，可使用以下指令进行端口映射 I/O 访问：
+
+* `IN`/`OUT`：向一个 I/O 端口，一次输入或输出一个字节/字/双字。
+* `INS` (`INSB`,`INSW`, `INSD`) / `OUTS` (`OUTSB`, `OUTSW`, `OUTSD`)：字符串 I/O 指令，一般与 `REP` 前缀结合，可以一次输入或输出多个字节、字或是双字，具体数量可在 `ECX` 寄存器中指定。
+
+为了模拟使用 PMIO 设备的行为，需要拦截先 guest 的这些 I/O 指令。我们可以对 VMCS 进行如下配置：
+
+1. 设置 VMCS primary processor-based VM-execution controls 的 **Unconditional I/O exiting** 位 (bit 24)，可拦截所有的 I/O 指令。
+2. 或是在 VMCS 中配置 **I/O bitmap**，那么只有当 I/O 指令访问的端口在 bitmap 中被设置了，才会被拦截。
+
+当我们设置好拦截后，如果 guest 执行了相应的 I/O 指令，就会发生一个名为 “I/O instruction” 的 VM exit。此时可查询 VMCS 中的 **Exit qualification** 字段，获取有关该 I/O 指令的详细信息，便于之后对该 I/O 操作的模拟，包括：(Intel SDM Vol. 3C, Section 27.2.1, Table 27-5)
+
+* 访问的端口
+* 访问的大小 (字节、单字、双字)
+* 访问的方向 (`IN` 或 `OUT`)
+* 是否是字符串指令 (带后缀 `S`)
+
+## 6.2.2 MMIO
+
+MMIO 的访问与普通内存访问无异，主要看访问的物理地址是否在设备内存范围内。如下面这条指令：
+
+```asm
+88 07    mov byte ptr [rdi], al
+```
+
+对于 MMIO 指令的拦截，需要与内存虚拟化相配合。在内存虚拟化中，guest 的地址会经过影子页表或是嵌套页表的转换，映射为 host 物理地址。我们只需在影子页表或是嵌套页表中，取消 MMIO 内存段的映射，即可使 guest 在进行访问时发生 VM exit，从而进行拦截。例如在 EPT 中取消 MMIO 内存段对应的 gPA 的映射，就能让 guest 的访问触发 EPT violation。
+
+在拦截 MMIO 指令后，我们还需获取此访问的相关信息。对于访问的 gPA、是读是写这些信息，可以像处理 EPT violation 那样，通过查询 **Exit qualification** 字段获取。但对于读写的具体数值、访问大小这些信息，不能直接查到，需要手动解密进行访问的那条指令才行。例如以上指令编码为 `88 07`，解码后可知是一条内存写指令，写入大小为单字节，但写入的具体数值还需查询 `RAX` 寄存器的低 8 位才能得到。由于过于繁琐，本项目未实现 MMIO 指令的拦截与模拟。
+
+## 6.2.3 DMA
+
+最后简单介绍一下对 DMA 访问的虚拟化。
+
+在 DMA 中，设备可直接访问物理内存，访问前需要由处理器告知设备所访问的内存的物理地址。如果采用设备直通的方式，将一个 DMA 设备完全分配给 guest，guest 告知设备的将是 guest 物理地址，但只有将其转换为 host 物理地址后才能正确访问。
+
+因此，在没有特殊硬件的情况下，如果要直通一个 DMA 设备，仍然需要拦截 guest 对访问的物理地址的配置，将其转换为正确的 host 物理地址，才能告知设备。从而产生一定的拦截开销。
+
+为了消除这部分的开销，就产生了一种特殊的硬件，即 IOMMU。类似普通的 MMU，将虚拟地址转换为物理地址 (在嵌套页表下是 guest 虚拟地址转换为 host 物理地址)，IOMMU 也提供类似的转换，将 DMA 访问时的 guest 物理地址转换为 host 物理地址。这样在启用了 IOMMU 后，guest 可照常告知设备一个 gPA，设备在使用该地址进行 DMA 访问时，会自动经过 IOMMU 的转换，得到相应的 hPA，从而实现正确的访问。
+
+使用 IOMMU 可使 guest 使用 DMA 设备时免去 hypervisor 的介入，做到了真正的直通。IOMMU 还能用于设备的隔离，让设备的 DMA 访问限制在一个给定的范围内。
+
+![IOMMU](figures/6-iommu.svg)
+
+## 6.2.4 串口 I/O 介绍
+
+## 6.2.5 串口 I/O 模拟
+
+# 6.3 中断虚拟化
+
+![中断虚拟化](figures/6-ints.svg)
+
+## 6.3.1 Local APIC 介绍
+
+## 6.3.2 Local APIC 时钟模拟
+
+# 6.4 练习
+
+1. *(需要编码) 在处理 MSR read/write、I/O instruction 这些 VM exit 时，如果处理失败，我们目前的做法是直接 panic。请你改为向 guest 注入一个 General Protection 异常 (#GP，编号 13)，并通过在 NimbOS 中手动触发一些此类错误，以验证正确性。
+2. *对于实现 LAPIC 时钟虚拟化之前与之后的这两个版本的 hypervisor，运行同一版本的 guest NimbOS 及其中的 `sleep`、`sleep_simple` 以及 `cyclictest` 这三个测例，记录线程实际睡眠时间与指定睡眠时间的误差 (如下图三个测例分别为 1979μs、520μs、5μs)。请问观察到什么现象？出现此现象的原因是什么？如何改进 hypervsior 可提高 guest 线程睡眠计时精度？
+
+    <img src="figures/6-prob2.png" width="500">
