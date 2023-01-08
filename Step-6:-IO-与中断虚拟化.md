@@ -143,11 +143,56 @@ fn getchar(&mut self) -> Option<u8> {
 
 # 6.3 中断虚拟化
 
+与 I/O 操作相反，中断是由设备产生，发送给处理器的异步事件。CPU 在收到中断后，会打断当前的执行流，进入内核态的中断处理程序，对该中断进行相应的处理。
+
 ![中断虚拟化](figures/6-ints.svg)
+
+在上图 (a) 中，是没有虚拟化时的情形。设备产生中断后 (一般被称为 IRQ)，CPU 就会进入 OS 提供的中断处理程序。如在 x86 中，OS 会配置 IDT 来设置中断处理程序。
+
+在上图 (b) 中，是虚拟化下并采用设备直通时的情形。此时设备产生的中断会绕过 hypervisor，CPU 会直接进入 guest OS 中的中断处理程序，而无需 hypervisor 的介入。
+
+在上图 (c) 中，是虚拟化下并采用设备模拟时的情形。此时设备产生的中断会触发 VM exit，进入 hypervisor 中的 VM exit 处理程序，hypervisor 可以选择向 guest 注入一个虚拟中断 (vIRQ)，使得下次进入 guest 后直接进入 guest 的中断处理程序。
+
+VMCS 中可以配置上图的两种虚拟化方式。开启 pin-based VM execution controls 的 “**External interrupt**” 位 (bit 0)，即可让 hypervisor 拦截所有外部中断，即上图 (c) 所示；如果不设置该位，则是上图 (b) 的中断直通情形。
+
+此外，VMCS 中还有一些与中断虚拟化相关的字段：
+
+- VM-exit controls 字段的 “Acknowledge interrupt on exit” 位 (bit 15)：当因外部中断发生 VM exit 时，是否保留该中断的信息；
+- VM-exit interruption information：因外部中断发生 VM exit 时的中断信息 (需要设置 “Acknowledge interrupt on exit” 位)；
+- VM-entry interruption-information field：向 guest 注入一个虚拟事件 (中断或异常)。
 
 ## 6.3.1 Local APIC 介绍
 
-## 6.3.2 Local APIC 时钟模拟
+在 guest NimbOS 中，与中断相关的设备包括 Local APIC 和 I/O APIC。我们将在本阶段实现对 Local APIC 的模拟，以及由它产生的时钟中断。
+
+APIC 的全称是**高级可编程中断控制器 (Advanced Programmble Interrupt Controller)**，用于 Intel 多核处理器上中断的控制。区别于 Intel 8259 PIC (Programmble Interrupt Controller)，PIC 只能用于单核处理器。共有两种 APIC：集成在处理器内部，只能被当前核访问的 Local APIC；以及在处理器外部，全系统都可访问的 I/O APIC。在我们的实现中，仍然将 I/O APIC 直通给 guest，只模拟 Local APIC。
+
+Local APIC 有两种工作模式：**xAPIC** 与 **x2APIC**。两者的主要区别在于寄存器的访问方式，xAPIC 是通过 MMIO 访问的，基址为 `0xFEE0_0000`；而 x2APIC 使用 `RDMSR` 与 `WRMSR` 指令，读写 MSR 来访问。此外 xAPIC 只支持 8 位 APIC ID，而 x2APIC 支持 32 位 ID。通过设置 `IA32_APIC_BASE` MSR 的第 11 与 10 位，可在硬件支持的情况下，分别启用这两种模式。
+
+下表为 Local APIC 中一些重要的寄存器：
+
+| MSR Address. (x2APIC) | MMIO Offset (xAPIC) | 名称 | 描述 |
+|-|-|-|-|
+| `0x802` | `0x020` | Local APIC ID register | 编号 |
+| `0x803` | `0x030` | Local APIC Version register | 版本 |
+| `0x80B` | `0x0B0` | **EOI register** | **End-Of-Interrupt** |
+| `0x830` | `0x300`/`0x310` | Interrupt Command Register (ICR) | 发送 IPI |
+| `0x832` | `0x320` | **LVT Timer register** | **LVT 表项 (时钟)** |
+| `0x838` | `0x380` | **Initial Count register** | **时钟初始计数器** |
+| `0x839` | `0x390` | **Current Count register** | **时钟当前计数器** |
+| `0x83E` | `0x3E0` | **Divide Configuration Register (DCR)** | **时钟分频寄存器** |
+
+例如，Local APIC ID 寄存器为每个 Local APIC 提供了一个唯一的编号，由于 Local APIC 与 CPU 绑定，该编号也可用作 CPU 的编号；当 CPU 收到一个中断，处理完毕后，需要向 EOI 寄存器写入 0，告知中断处理结束；此外还有一些与时钟相关的寄存器。
+
+## 6.3.2 Local APIC 时钟
+
+Local APIC 自身也能产生一些中断，可在 LVT (local vector table) 表中配置。比如时钟中断，每个 Local APIC 上都有一个时钟，能以 one-shot (只产生一次) 或 periodic (周期性产生) 的方式产生时钟中断。时钟的基础频率随机器不同而不同，一般在使用之前需要标定测量。我们的 guest NimbOS 就是使用 Local APIC 时钟作为时钟中断发生器的。通过 LVT Timer 寄存器，可对时钟进行配置，其格式如下：
+
+<img src="figures/6-apic-timer.png" width="575">
+
+当软件配置好时钟分频寄存器 (DCR) 和初值计数器 (Initial Count) 后，硬件会将当前计数器 (Current Count) 设为和初值一样，然后时钟就启动了，当前计数器会按照设定的频率开始倒数。一旦当前计数器倒数到 0，就会产生一个时钟中断。此时如果时钟模式是 one-shot，时钟就停止了；否则如果是 periodic，当前计数器就会再次变为初值，重新开始倒数，周期性地产生时钟中断。
+
+## 6.3.3 Local APIC 时钟模拟
 
 # 6.4 练习
 
