@@ -10,7 +10,7 @@
 
 对于虚拟化来说，除了最基本的 CPU 与内存外，还包括重要的一部分，那就是外部设备 (device)。外部设备虽然种类繁多，如时钟、串口、网卡、键盘、磁盘控制器等等，但 CPU 与它们的基本交互方式都是一样的，无非就是两种：CPU 通过 I/O 操作调用设备的功能，或是反过来，设备通过中断来调用 CPU 的功能。因此，设备的虚拟化即 **I/O** 与**中断**的虚拟化。
 
-对于虚拟化下 guest 对设备的访问方式，有以下三种：
+根据虚拟化下 guest 对设备访问方式的不同，可以分为以下三种实现：
 
 1. **直通 (pass-through)**：即把一个物理设备完全分配给一个 guest，其他 guest 或是 hypervisor 都无法再使用该设备。这种方法具有最佳的性能，实现起来也非常简单，但是不支持多路复用，即一个设备只能给一个 guest 使用。到上一阶段为止，我们的 guest NimbOS 对设备的访问都是采用直通的方式。
 2. **模拟 (emulation)**：hypervisor 拦截 guest 的 I/O 操作或是发送给 guest 的中断，并根据这些操作模拟设备的功能。这种方法通过 hypervisor 的介入来支持多个 guest 使用同一设备，还能虚拟出物理上不存在的设备。不过缺点是软件模拟的方式实现复杂、开销大。
@@ -193,6 +193,130 @@ Local APIC 自身也能产生一些中断，可在 LVT (local vector table) 表�
 当软件配置好时钟分频寄存器 (DCR) 和初值计数器 (Initial Count) 后，硬件会将当前计数器 (Current Count) 设为和初值一样，然后时钟就启动了，当前计数器会按照设定的频率开始倒数。一旦当前计数器倒数到 0，就会产生一个时钟中断。此时如果时钟模式是 one-shot，时钟就停止了；否则如果是 periodic，当前计数器就会再次变为初值，重新开始倒数，周期性地产生时钟中断。
 
 ## 6.3.3 Local APIC 时钟模拟
+
+由于每个 CPU 都有一个 Local APIC，所以在模拟时，需要为每个 `VmxVcpu` 结构都创建一个虚拟的 Local APIC 实例，即我们在 [rvm/src/arch/x86_64/lapic.rs](https://github.com/equation314/RVM-Tutorial/blob/7687541241aa80db65e8043b50cfa0593bfcfb84/rvm/src/arch/x86_64/lapic.rs) 中实现的 `ApicTimer` 结构。为了简单起见，我们模拟的是 x2APIC，这样只需拦截 MSR 访问即可，而 xAPIC 就需要拦截 MMIO 访问。我们在 [hypervisor/src/hv/device_emu/lapic.rs](https://github.com/equation314/RVM-Tutorial/blob/7687541241aa80db65e8043b50cfa0593bfcfb84/hypervisor/src/hv/device_emu/lapic.rs) 中实现了对 Local APIC 相关 MSR 访问的分发，最终都会调用 `ApicTimer` 结构中的相关方法。
+
+我们的模拟主要需要考虑以下三种情况：
+
+1. Guest 启动时钟。这种情况发生在 guest 修改了时钟参数，需要重新启动时钟时。此时我们需要根据 guest 之前对时钟分频寄存器 (DCR) 的配置，计算出所设置的时钟频率。然后根据时钟频率，计算出时钟下一次超时的具体时间，保存到变量 `deadline_ns` 中 (单位：纳秒)。
+2. 时钟超时。Hypervisor 会不断检查时钟是否超时 (如在每次 VM exit 时)，如果当前的时间大于等于 `deadline_ns` 就说明时钟超时，此时需要向 guest 注入一个虚拟时钟中断 (如果 guest 在 LVT Timer 寄存器中屏蔽了时钟中断则不注入)。此外，我们还需要正确处理不同的时钟模式：如果时钟模式是 periodic，则更新 `deadline_ns` 作为下一次超时的时间；如果是 one-shot，则停止时钟。
+3. Guest 读当前计数器 (Current Count)。由于在真实的硬件中，该寄存器的值会随时间的流逝时刻变化着，所以我们需要模拟出这种情况。当 guest 读该寄存器时，我们先计算自上次启动时钟以来，过去了多少时间 (用 `elapsed_ns` 表示)，然后根据时钟分频寄存器 (DCR) 的值，将其换算为 Local APIC 的时钟周期数 (用 `elapsed_cycles` 表示)。最后，返回初值计数器 (Initial Count) 减去 `elapsed_cycles`，即可模拟时钟当前计数器的值。
+
+这三种情况的核心代码如下：
+
+```Rust
+// rvm/src/arch/x86_64/lapic.rs
+impl<H: RvmHal> ApicTimer<H> {
+    const fn interval_ns(&self) -> u64 {
+        (self.initial_count as u64 * APIC_CYCLE_NANOS) << self.divide_shift
+    }
+
+    /// Case 2: check if an interrupt generated. if yes, update it's states.
+    pub fn check_interrupt(&mut self) -> bool {
+        if self.deadline_ns == 0 {
+            false
+        } else if H::current_time_nanos() >= self.deadline_ns {
+            if self.is_periodic() {
+                self.deadline_ns += self.interval_ns();
+            } else {
+                self.deadline_ns = 0;
+            }
+            !self.is_masked()
+        } else {
+            false
+        }
+    }
+
+    /// Case 3: guest read Current Count Register.
+    pub fn current_counter(&self) -> u32 {
+        let elapsed_ns = H::current_time_nanos() - self.last_start_ns;
+        let elapsed_cycles = (elapsed_ns / APIC_CYCLE_NANOS) >> self.divide_shift;
+        if self.is_periodic() {
+            self.initial_count - (elapsed_cycles % self.initial_count as u64) as u32
+        } else if elapsed_cycles < self.initial_count as u64 {
+            self.initial_count - elapsed_cycles as u32
+        } else {
+            0
+        }
+    }
+
+    /// Case 1: start Local APIC timer.
+    fn start_timer(&mut self) {
+        if self.initial_count != 0 {
+            self.last_start_ns = H::current_time_nanos();
+            self.deadline_ns = self.last_start_ns + self.interval_ns();
+        } else {
+            self.deadline_ns = 0;
+        }
+    }
+}
+```
+
+## 6.3.4 处理 Guest 中断屏蔽
+
+在按以上方法实现对时钟中断的模拟后，运行发现，guest NimbOS 还是无法正常收到 hypervisor 向其注入的虚拟中断。这是因为在进行中断注入时，guest 正好处于关中断状态 (`RFLAGS.IF = 0`)，此时将无法成功注入该虚拟中断，造成了中断的丢失。
+
+为了解决这一问题，Intel VMX 提供了一种 interrupt-window exiting 的机制。我们可在 VMCS primary processor-based VM-execution controls 中配置 “**Interrupt-window exiting**” (bit 2)，当设置了这一位后，即使 guest 目前关了中断，只要它一打开，就会发生一个名为 “**interrupt window**” 的 VM exit。此时的 guest 一定处于开中断状态，就能成功进行中断注入了。
+
+除了 `RFLAGS.IF = 0`，guest 在一些其他状态下，也可能导致无法成功注入虚拟中断。在 VMCS guest-state area 中，有一个 “**interruptibility state**” 字段，记录了中断被阻塞的原因。因此，只有该字段为 0，且 `RFLAGS.IF = 1`，才能向 guest 注入虚拟中断。
+
+在实现中，我们用一个队列缓存所有要向 guest 注入的事件 (包括中断与异常)，即我们在 `VmxVcpu` 结构中新增的 `pending_events` 字段，其中保存了中断或异常的向量号，以及可选的错误码 (error code)。当要向 guest 注入虚拟中断时，不直接注入，而是将其加入该队列。
+
+```Rust
+/// A virtual CPU within a guest.
+#[repr(C)]
+pub struct VmxVcpu<H: RvmHal> {
+    guest_regs: GeneralRegisters,
+    host_stack_top: u64,
+    vmcs: VmxRegion<H>,
+    msr_bitmap: MsrBitmap<H>,
+    apic_timer: ApicTimer<H>,
+    pending_events: VecDeque<(u8, Option<u32>)>,
+} // rvm/src/arch/x86_64/vmx/vcpu.rs
+```
+
+然后，我们在每次 VM entry 前 (VM exit 处理完毕) 进行以下操作：
+
+1. 检查该队列是否为空，即是否有待注入的事件；
+2. 如果有待注入的事件，检查目前是否可向 guest 注入中断 (检查 “interruptibility state” 字段以及 `RFLAGS.IF`)：
+    * 如果可注入，从缓存队列中取走一个事件，直接进行注入；
+    * 否则，不进行注入，而是配置 VMCS 控制字段，开启 interrupt-window exiting。如此一来，只要 guest 一打开中断，就会触发一个名为 “interrupt window” 的 VM exit，此时我们再将 interrupt-window exiting 功能关闭。当完毕后再次执行第 1 步时，就一定是可注入的。
+
+```Rust
+// rvm/src/arch/x86_64/vmx/vcpu.rs
+
+/// Whether the guest interrupts are blocked. (SDM Vol. 3C, Section 24.4.2, Table 24-3)
+fn allow_interrupt(&self) -> bool {
+    let rflags = VmcsGuestNW::RFLAGS.read().unwrap();
+    let block_state = VmcsGuest32::INTERRUPTIBILITY_STATE.read().unwrap();
+    rflags as u64 & x86_64::registers::rflags::RFlags::INTERRUPT_FLAG.bits() != 0
+        && block_state == 0
+}
+
+/// Try to inject a pending event before next VM entry.
+fn check_pending_events(&mut self) -> RvmResult {
+    if let Some(event) = self.pending_events.front() {
+        if event.0 < 32 || self.allow_interrupt() {
+            // if it's an exception, or an interrupt that is not blocked, inject it directly.
+            vmcs::inject_event(event.0, event.1)?;
+            self.pending_events.pop_front();
+        } else {
+            // interrupts are blocked, enable interrupt-window exiting.
+            self.set_interrupt_window(true)?;
+        }
+    }
+    Ok(())
+}
+
+fn vmexit_handler(&mut self) {
+    H::vmexit_handler(self);
+    // Check if there is an APIC timer interrupt
+    if self.apic_timer.check_interrupt() {
+        self.inject_event(self.apic_timer.vector(), None);
+    }
+    self.check_pending_events().unwrap();
+}
+```
 
 # 6.4 练习
 
