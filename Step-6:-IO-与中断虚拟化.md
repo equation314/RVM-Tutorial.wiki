@@ -321,6 +321,6 @@ fn vmexit_handler(&mut self) {
 # 6.4 练习
 
 1. *(需要编码) 在处理 MSR read/write、I/O instruction 这些 VM exit 时，如果处理失败，我们目前的做法是直接 panic。请你改为向 guest 注入一个 General Protection 异常 (#GP，编号 13)，并通过在 NimbOS 中手动触发一些此类错误，以验证正确性。
-2. *对于实现 LAPIC 时钟虚拟化之前与之后的这两个版本的 hypervisor，运行同一版本的 guest NimbOS 及其中的 `sleep`、`sleep_simple` 以及 `cyclictest` 这三个测例，记录线程实际睡眠时间与指定睡眠时间的误差 (如下图三个测例分别为 1979μs、520μs、5μs)。请问观察到什么现象？出现此现象的原因是什么？如何改进 hypervsior 可提高 guest 线程睡眠计时精度？
+2. *对于实现 LAPIC 时钟虚拟化之前与之后的这两个版本的 hypervisor，运行同一版本的 guest NimbOS 及其中的 `sleep`、`sleep_simple` 以及 `cyclictest` 这三个测例，记录线程实际睡眠时间与指定睡眠时间的误差 (如下图三个测例分别为 1979μs、520μs、5μs)。请问观察到什么现象？出现此现象的原因是什么？如何改进 hypervisor 可提高 guest 线程睡眠计时精度？
 
     <img src="figures/6-prob2.png" width="500">
